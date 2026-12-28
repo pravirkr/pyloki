@@ -224,14 +224,16 @@ class TestResolve:
         )
         t_cur = 12.0
         seg_times = np.array([[4.137, 1.0], [12.0, 1.0], [26.0131, 1.0]])
-        idx, phase = impl(leaf, seg_times, (t_cur, 1.0), COUNTS, LIMITS, NBINS)
+        idx, phase = impl(
+            leaf, seg_times, (t_cur, 1.0), (T_INIT, 1.0), COUNTS, LIMITS, NBINS
+        )
         assert idx.shape == (2, 3, 2)
         for i in range(2):
             p = _shifted(leaf[i, :4, 0][::-1] / [1, 1, 2, 6], t_cur)
             f0 = leaf[i, -1, 0]
             for s, (t_seg, _) in enumerate(seg_times):
-                delay = p(t_seg) / C_VAL
-                assert_phase(phase[i, s], expected_phase(t_seg - t_cur, delay, f0))
+                delay = (p(t_seg) - p(T_INIT)) / C_VAL
+                assert_phase(phase[i, s], expected_phase(t_seg - T_INIT, delay, f0))
                 freq = f0 * (1 - p.deriv(1)(t_seg) / C_VAL)
                 assert idx[i, s, 0] == grid_cell(p.deriv(2)(t_seg), LIMITS[0], 16)
                 assert idx[i, s, 1] == grid_cell(freq, LIMITS[1], 64)
@@ -284,6 +286,14 @@ class TestBranch:
         np.testing.assert_allclose(out[:, :3, 1], steps, rtol=1e-12)
         np.testing.assert_array_equal(out[:, 3, 0], leaves[origins, 3, 0])
         np.testing.assert_array_equal(out[:, -1], leaves[origins, -1])
+
+    @pytest.mark.parametrize("impl", jit_variants(taylor.poly_taylor_branch_batch))
+    def test_a_cell_finer_than_required_does_not_split(self, impl) -> None:
+        leaves = self._leaves()
+        leaves[:, :3, 1] *= 1e-3
+        out, origins = impl(leaves, self.COORD, NBINS, 1.0, 3, 64)
+        np.testing.assert_array_equal(origins, [0, 1])
+        np.testing.assert_array_equal(out, leaves)
 
 
 class TestTransformAndReport:
@@ -367,6 +377,29 @@ class TestBranchingPattern:
         assert exact.shape == (15,)
         assert (exact >= 1).all()
         assert exact.max() > 1
+
+    @pytest.mark.parametrize("shrink", [1.0, 0.999, 0.976])
+    def test_frequency_splits_by_two_whatever_the_seed_cell(
+        self, shrink: float
+    ) -> None:
+        """A seed cell narrowed by the range edges keeps the 2, 4, 8, ... ladder."""
+        nsegments, tseg, f0 = 128, 10.0, 100.0
+        step_v = psr_utils.poly_taylor_step_d_vec(
+            1, tseg / 2, NBINS, 1.0, np.array([f0]), t_ref=0.0
+        )[0, -1]
+        pattern = taylor.generate_bp_poly_taylor(
+            typed.List([np.array([f0])]),
+            np.array([shrink * step_v * f0 / C_VAL]),
+            tseg,
+            nsegments,
+            NBINS,
+            1.0,
+            nsegments // 2,
+            use_moving_grid=True,
+            tiling_strategy="aggressive",
+        )
+        assert set(pattern) == {1.0, 2.0}
+        assert np.prod(pattern) == nsegments
 
     @pytest.mark.parametrize("impl", jit_variants(taylor.generate_bp_poly_taylor))
     def test_exact_averages_over_frequencies(self, impl) -> None:

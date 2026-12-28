@@ -6,7 +6,7 @@ import numpy as np
 from numba import njit, vectorize
 
 from pyloki.utils import maths
-from pyloki.utils.misc import C_VAL, FLOAT_EPSILON
+from pyloki.utils.misc import BRANCH_SHIFT_REL_TOL, C_VAL, FLOAT_EPSILON
 
 
 @vectorize(nopython=True, cache=True)
@@ -171,7 +171,7 @@ def poly_taylor_shift_d_f_vec(
     t_ref: float = 0.0,
     use_cheby: bool = True,
 ) -> np.ndarray:
-    """Compute the bin shift for parameters {d_k,... d_2, f} (vector)."""
+    """Signed bin shift for parameters {d_k,... d_2, f} (vector)."""
     nbatch, nparams = dparam_old.shape
     k = np.arange(nparams - 1, -1, -1)
     factors = (tobs_new - t_ref) ** (k + 1) * nbins / maths.fact(k + 1)
@@ -183,7 +183,7 @@ def poly_taylor_shift_d_f_vec(
     # For all but last param, scale by f_cur / C_VAL
     scale = (f_cur / C_VAL)[:, np.newaxis]
     factors_broadcast[:, :-1] *= scale
-    return np.abs(dparam_old - dparam_new) * factors_broadcast
+    return (dparam_old - dparam_new) * factors_broadcast
 
 
 @njit(cache=True)
@@ -201,7 +201,7 @@ def split_f(
     factor = (tobs_new - t_ref) ** (k + 1) * nbins / maths.fact(k + 1)
     if use_cheby:
         factor = factor / 2**k
-    return abs(df_old - df_new) * factor > (eta - FLOAT_EPSILON)
+    return (df_old - df_new) * factor > eta * (1.0 - BRANCH_SHIFT_REL_TOL)
 
 
 @njit(cache=True, fastmath=True)
@@ -214,14 +214,14 @@ def poly_taylor_shift_d(
     t_ref: float = 0.0,
     use_cheby: bool = True,
 ) -> np.ndarray:
-    """Bin shift for parameters {d_k_max,... d_2, d_1} (scalar)."""
+    """Signed bin shift for parameters {d_k_max,... d_2, d_1} (scalar)."""
     n_params = len(dparam_old)
     k = np.arange(n_params - 1, -1, -1)
     factors = (tobs_new - t_ref) ** (k + 1) * nbins / maths.fact(k + 1)
     if use_cheby:
         factors = factors / 2**k
     factors *= f_cur / C_VAL
-    return np.abs(dparam_old - dparam_new) * factors
+    return (dparam_old - dparam_new) * factors
 
 
 @njit(cache=True, fastmath=True)
@@ -234,7 +234,7 @@ def poly_taylor_shift_d_vec(
     t_ref: float = 0.0,
     use_cheby: bool = True,
 ) -> np.ndarray:
-    """Bin shift for parameters {d_k_max,... d_2, d_1} (vector)."""
+    """Signed bin shift for parameters {d_k_max,... d_2, d_1} (vector)."""
     n_batch, n_params = dparam_old.shape
     k = np.arange(n_params - 1, -1, -1)
     factors = (tobs_new - t_ref) ** (k + 1) * nbins / maths.fact(k + 1)
@@ -245,7 +245,7 @@ def poly_taylor_shift_d_vec(
         factors_broadcast[i, :] = factors
     scale = (f_cur / C_VAL)[:, np.newaxis]
     factors_broadcast *= scale
-    return np.abs(dparam_old - dparam_new) * factors_broadcast
+    return (dparam_old - dparam_new) * factors_broadcast
 
 
 @njit(cache=True)
@@ -275,7 +275,7 @@ def poly_cheb_shift_vec(
     f_cur: np.ndarray,
 ) -> np.ndarray:
     scale_factors = nbins * (f_cur / C_VAL)[:, np.newaxis]
-    return np.abs(dparam_old - dparam_new) * scale_factors
+    return (dparam_old - dparam_new) * scale_factors
 
 
 @njit(cache=True, fastmath=True)
@@ -328,6 +328,8 @@ def branch_param(
     # If dparam_new >= dparam_cur, then num_points = 1
     ratio = dparam_cur / dparam_new
     num_points = max(1, math.ceil(ratio - FLOAT_EPSILON))
+    if num_points == 1:
+        return np.array([param_cur], dtype=np.float64), dparam_cur
     # Exact physical span of the newly created child cells
     dparam_new_actual = dparam_cur / num_points
 
@@ -363,6 +365,9 @@ def branch_param_padded(
     if num_points > branch_max:
         msg = "Invalid input: increase branch_max."
         raise ValueError(msg)
+    if num_points == 1:
+        out_values[0] = param_cur
+        return dparam_cur, 1
 
     # Exact physical span of the newly created child cells
     dparam_new_actual = dparam_cur / num_points
@@ -414,14 +419,19 @@ def range_param_count(vmin: float, vmax: float, dv: float) -> int:
     Returns
     -------
     int
-        Number of points in the parameter range.
+        Number of points in the parameter range. Always odd for a range symmetric
+        about zero, so that zero is a cell centre and not a cell edge.
     """
     if not (vmin < vmax and dv > 0.0):
         msg = "Invalid input: ensure vmin < vmax and dv > 0.0."
         raise ValueError(msg)
     if dv >= (vmax - vmin):
         return 1
-    return math.ceil((vmax - vmin) / dv)
+    count = math.ceil((vmax - vmin) / dv)
+    is_symmetric = vmin < 0.0 < vmax and abs(vmin + vmax) <= 1e-12 * (vmax - vmin)
+    if is_symmetric and count % 2 == 0:
+        count += 1
+    return count
 
 
 @njit(cache=True, fastmath=True)
@@ -458,7 +468,7 @@ def range_param(vmin: float, vmax: float, dv: float) -> np.ndarray:
         raise ValueError(msg)
     if dv >= (vmax - vmin):
         return np.array([(vmax + vmin) / 2.0])
-    npoints = math.ceil((vmax - vmin) / dv)
+    npoints = range_param_count(vmin, vmax, dv)
     dv_actual = (vmax - vmin) / npoints
     return np.linspace(vmin + (dv_actual / 2.0), vmax - (dv_actual / 2.0), npoints)
 

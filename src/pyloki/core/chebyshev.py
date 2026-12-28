@@ -7,7 +7,7 @@ from numba import njit
 
 from pyloki.core.common import get_leaves
 from pyloki.utils import np_utils, psr_utils, transforms
-from pyloki.utils.misc import C_VAL, FLOAT_EPSILON
+from pyloki.utils.misc import BRANCH_SHIFT_REL_TOL, C_VAL, FLOAT_EPSILON
 from pyloki.utils.snail import MiddleOutScheme
 
 
@@ -155,7 +155,7 @@ def poly_chebyshev_branch_batch(
     # Vectorized Selection
     for i in range(n_batch):
         for j in range(n_params):
-            if shift_bins_batch[i, j] < (eta - FLOAT_EPSILON):
+            if shift_bins_batch[i, j] < eta * (1.0 - BRANCH_SHIFT_REL_TOL):
                 pad_branched_params[i, j, :] = 0
                 pad_branched_params[i, j, 0] = param_cur_batch[i, j]
                 branched_dparams[i, j] = dparam_cur_batch[i, j]
@@ -312,11 +312,19 @@ def poly_chebyshev_ascend_resolve_batch(
     leaves_batch: np.ndarray,
     coord_segments: np.ndarray,
     coord_cur: tuple[float, float],
+    coord_init: tuple[float, float],
     param_grid_count_init: np.ndarray,
     param_limits: np.ndarray,
     nbins: int,
 ) -> tuple[np.ndarray, np.ndarray]:
+    """Resolve every segment visited so far, for a refold of the leaves.
+
+    Phases are relative to the anchor segment ``coord_init``, as in the resolve
+    kernels, so that segments added after a mid-run ascend stay aligned with the
+    rebuilt profile.
+    """
     t0_cur, scale_cur = coord_cur
+    t0_init, _ = coord_init
     n_leaves = len(leaves_batch)
     nsegments = len(coord_segments)
     n_params = param_limits.shape[0]
@@ -327,6 +335,12 @@ def poly_chebyshev_ascend_resolve_batch(
     param_idx_batch_arr = np.empty((n_leaves, nsegments, n_params), dtype=np.int64)
     relative_phase_batch_arr = np.empty((n_leaves, nsegments), dtype=np.float64)
 
+    dvec_t_init = transforms.cheby_to_taylor_param_shift(
+        param_vec_batch,
+        t0_cur,
+        scale_cur,
+        t0_init,
+    )
     for isegment in range(nsegments):
         t0_seg, _ = coord_segments[isegment]
         dvec_t_seg = transforms.cheby_to_taylor_param_shift(
@@ -337,9 +351,9 @@ def poly_chebyshev_ascend_resolve_batch(
         )
         accel_new_batch = dvec_t_seg[:, -3]
         freq_new_batch = f0_batch * (1 - dvec_t_seg[:, -2] / C_VAL)
-        delay_batch = dvec_t_seg[:, -1] / C_VAL
+        delay_batch = (dvec_t_seg[:, -1] - dvec_t_init[:, -1]) / C_VAL
         relative_phase_batch = psr_utils.get_phase_idx(
-            t0_seg - t0_cur,
+            t0_seg - t0_init,
             f0_batch,
             nbins,
             delay_batch,
@@ -524,7 +538,7 @@ def generate_bp_poly_chebyshev(
             # The alpha_0 error is not branched; carry it with the others.
             dparam_cur_next[i, n_params] = dparam_cur_batch[i, n_params]
             for j in range(n_params):
-                if shift_bins_batch[i, j] < (eta - FLOAT_EPSILON):
+                if shift_bins_batch[i, j] < eta * (1.0 - BRANCH_SHIFT_REL_TOL):
                     dparam_cur_next[i, j] = dparam_cur_batch[i, j]
                     continue
                 ratio = dparam_cur_batch[i, j] / dparam_new_batch[i, j]

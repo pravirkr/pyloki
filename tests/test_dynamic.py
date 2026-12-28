@@ -540,14 +540,21 @@ class TestSharedOperations:
 
 def _taylor_ascend_ref(leaves: np.ndarray, coords: np.ndarray) -> tuple:
     return taylor.poly_taylor_ascend_resolve_batch(
-        leaves, coords, (T_INIT, 5.0), COUNTS, _limits(3), NBINS
+        leaves, coords, (18.0, 5.0), (T_INIT, 5.0), COUNTS, _limits(3), NBINS
     )
 
 
 def _circ_ascend_ref(leaves: np.ndarray, coords: np.ndarray) -> tuple:
     # The bundle must use the propagator significance (CIRC_EXTRA[2]).
     return circular.circ_taylor_ascend_resolve_batch(
-        leaves, coords, (T_INIT, 5.0), COUNTS, _limits(5), NBINS, CIRC_EXTRA[2]
+        leaves,
+        coords,
+        (18.0, 5.0),
+        (T_INIT, 5.0),
+        COUNTS,
+        _limits(5),
+        NBINS,
+        CIRC_EXTRA[2],
     )
 
 
@@ -591,6 +598,7 @@ class TestAscend:
                 common.load_prune_folds_2d,
                 idx_segments,
                 coord_segments,
+                (18.0, 5.0),
                 (T_INIT, 5.0),
                 batch_size,
             )
@@ -661,6 +669,7 @@ class TestAscend:
                 common.load_prune_folds_2d,
                 idx_seg,
                 coord_seg,
+                (18.0, 5.0),
                 (T_INIT, 5.0),
                 2,
             )

@@ -6,7 +6,7 @@ import numpy as np
 from numba import njit
 
 from pyloki.utils import np_utils, psr_utils, transforms
-from pyloki.utils.misc import C_VAL, FLOAT_EPSILON
+from pyloki.utils.misc import BRANCH_SHIFT_REL_TOL, C_VAL, FLOAT_EPSILON
 from pyloki.utils.snail import MiddleOutScheme
 
 
@@ -300,7 +300,7 @@ def circ_taylor_branch_batch(
         branched_counts[i, 0] = 1
 
     # Vectorized Selection (mask non-crackle branched params)
-    needs_branching = shift_bins_batch >= (eta - FLOAT_EPSILON)
+    needs_branching = shift_bins_batch >= eta * (1.0 - BRANCH_SHIFT_REL_TOL)
     for i in range(n_batch):
         for j in range(poly_order):
             if not needs_branching[i, j]:
@@ -602,14 +602,22 @@ def circ_taylor_ascend_resolve_batch(
     leaves_batch: np.ndarray,
     coord_segments: np.ndarray,
     coord_cur: tuple[float, float],
+    coord_init: tuple[float, float],
     param_grid_count_init: np.ndarray,
     param_limits: np.ndarray,
     nbins: int,
     propagator_significance: float,
 ) -> tuple[np.ndarray, np.ndarray]:
+    """Resolve every segment visited so far, for a refold of the leaves.
+
+    Phases are relative to the anchor segment ``coord_init``, as in the resolve
+    kernels, so that segments added after a mid-run ascend stay aligned with the
+    rebuilt profile.
+    """
     # only works for circular orbit when nparams = 5
     n_batch, _, _ = leaves_batch.shape
     t0_cur, _ = coord_cur
+    t0_init, _ = coord_init
     nsegments = len(coord_segments)
     n_params = param_limits.shape[0]
 
@@ -623,6 +631,24 @@ def circ_taylor_ascend_resolve_batch(
         leaves_batch,
         propagator_significance=propagator_significance,
     )
+
+    dvec_t_init = np.empty((n_batch, 6), dtype=np.float64)
+    if idx_circ_snap.size > 0:
+        dvec_t_init[idx_circ_snap] = transforms.shift_taylor_circular_params(
+            param_vec_batch[idx_circ_snap],
+            t0_init - t0_cur,
+        )
+    if idx_circ_crackle.size > 0:
+        dvec_t_init[idx_circ_crackle] = transforms.shift_taylor_circular_params(
+            param_vec_batch[idx_circ_crackle],
+            t0_init - t0_cur,
+            in_hole=True,
+        )
+    if idx_taylor.size > 0:
+        dvec_t_init[idx_taylor] = transforms.shift_taylor_params(
+            param_vec_batch[idx_taylor],
+            t0_init - t0_cur,
+        )
 
     for isegment in range(nsegments):
         dvec_t_seg = np.empty((n_batch, 6), dtype=np.float64)
@@ -651,9 +677,9 @@ def circ_taylor_ascend_resolve_batch(
 
         accel_new_batch = dvec_t_seg[:, -3]
         freq_new_batch = f0_batch * (1 - dvec_t_seg[:, -2] / C_VAL)
-        delay_batch = dvec_t_seg[:, -1] / C_VAL
+        delay_batch = (dvec_t_seg[:, -1] - dvec_t_init[:, -1]) / C_VAL
         relative_phase_batch = psr_utils.get_phase_idx(
-            t0_seg - t0_cur,
+            t0_seg - t0_init,
             f0_batch,
             nbins,
             delay_batch,
@@ -980,7 +1006,7 @@ def generate_bp_circ_taylor(
             # Crackle is not branched here; carry its error like an unbranched param.
             dparam_cur_next[i, 0] = dparam_cur_batch[i, 0]
             for j in range(1, n_params):
-                if shift_bins_batch[i, j] < (eta - FLOAT_EPSILON):
+                if shift_bins_batch[i, j] < eta * (1.0 - BRANCH_SHIFT_REL_TOL):
                     dparam_cur_next[i, j] = dparam_cur_batch[i, j]
                     continue
                 ratio = dparam_cur_batch[i, j] / dparam_new_batch[i, j]

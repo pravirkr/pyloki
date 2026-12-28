@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import attrs
 import numpy as np
 import pytest
 
@@ -287,20 +288,31 @@ def test_fold_quality_decomposition_and_randomized_subbin() -> None:
         bseg_ffa=2**12,
         use_fourier=False,
     )
-    ret = measure_snr_retention(
-        ts,
-        cfg_ep,
-        true_freq=true_freq,
-        mod_type="derivative",
-        mod_kwargs={"acc": 8.0},
-        threshold_scheme=np.full(7, 2.0, dtype=np.float32),
-        n_runs=1,
-        ref_segs=[4],
-        seed=73,
-    )
-    assert ret.rho_ascend >= 0.90
-    assert np.isfinite(ret.delta_f_over_df)
-    assert np.isfinite(ret.delta_a_over_da)
+    # A single signal can sit anywhere from the centre to the corner of its (f, a)
+    # cell, so the retention is averaged over random positions in the search range.
+    rhos = []
+    for _ in range(40):
+        freq = float(rng.uniform(49.75, 50.25))
+        mod_kwargs = {"acc": float(rng.uniform(-12.0, 12.0))}
+        ts_ep = attrs.evolve(sig, period=1.0 / freq, mod_kwargs=mod_kwargs).generate(
+            shape="gaussian", phi0=float(rng.uniform(0.0, 1.0))
+        )
+        ret = measure_snr_retention(
+            ts_ep,
+            cfg_ep,
+            true_freq=freq,
+            mod_type="derivative",
+            mod_kwargs=mod_kwargs,
+            threshold_scheme=np.full(7, 2.0, dtype=np.float32),
+            n_runs=1,
+            ref_segs=[4],
+            seed=73,
+        )
+        assert np.isfinite(ret.delta_f_over_df)
+        assert np.isfinite(ret.delta_a_over_da)
+        rhos.append(ret.rho_ascend)
+    assert min(rhos) >= 0.70
+    assert np.mean(rhos) >= 0.87
 
 
 @pytest.mark.slow

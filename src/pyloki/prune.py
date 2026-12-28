@@ -738,6 +738,7 @@ class Pruning:
             segment_idx,
             segment_coords,
             coord_end,
+            self.scheme.get_coord(0),
             self.batch_size,
         )
 

@@ -244,15 +244,16 @@ class TestResolve:
             ],
         )
         seg_times = np.array([[4.137, 1.0], [12.0, 1.0], [26.3719, 1.0]])
-        idx, phase = impl(leaves, seg_times, (t_cur, SCALE), COUNTS, LIMITS, NBINS)
+        idx, phase = impl(
+            leaves, seg_times, (t_cur, SCALE), (T_INIT, 1.0), COUNTS, LIMITS, NBINS
+        )
         assert idx.shape == (2, 3, 2)
         for i in range(2):
             p = _series(leaves[i, :4, 0], t_cur, SCALE)
             f0 = leaves[i, -1, 0]
             for s, (t_seg, _) in enumerate(seg_times):
-                assert_phase(
-                    phase[i, s], expected_phase(t_seg - t_cur, p(t_seg) / C_VAL, f0)
-                )
+                delay = (p(t_seg) - p(T_INIT)) / C_VAL
+                assert_phase(phase[i, s], expected_phase(t_seg - T_INIT, delay, f0))
                 freq = f0 * (1 - p.deriv(1)(t_seg) / C_VAL)
                 assert idx[i, s, 0] == grid_cell(p.deriv(2)(t_seg), LIMITS[0], 16)
                 assert idx[i, s, 1] == grid_cell(freq, LIMITS[1], 64)

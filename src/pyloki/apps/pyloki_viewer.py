@@ -244,9 +244,13 @@ class ThresholdAnalyzerApp:
             Path to the file to load. If None, a file dialog will be shown.
         """
         if filename is None:
-            filename = filedialog.askopenfilename(
-                title="Select HDF5 File",
-                filetypes=[("HDF5 Files", "*.h5 *.hdf5"), ("All Files", "*.*")],
+            # A cancelled dialog returns "" or (), depending on the Tk version.
+            filename = (
+                filedialog.askopenfilename(
+                    title="Select HDF5 File",
+                    filetypes=[("HDF5 Files", "*.h5 *.hdf5"), ("All Files", "*.*")],
+                )
+                or None
             )
         if not filename:
             return
