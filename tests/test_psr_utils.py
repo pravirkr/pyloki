@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from pyloki.utils import psr_utils
-from pyloki.utils.misc import C_VAL
+from pyloki.utils.misc import BRANCH_SHIFT_REL_TOL, C_VAL
 from tests.jit_utils import jit_variants, python_impl
 
 NBINS = 64
@@ -257,6 +257,31 @@ class TestRangeParamCount:
         with pytest.raises(ValueError, match=r"ensure vmin < vmax and dv > 0\.0"):
             impl(vmin, vmax, dv)
 
+    @pytest.mark.parametrize("impl", jit_variants(psr_utils.range_param_count))
+    @pytest.mark.parametrize(
+        ("vmin", "vmax", "dv", "expected"),
+        [
+            (-6.0, 6.0, 1.0, 13),  # even count: one more, so zero is a centre
+            (-6.0, 6.0, 12.0 / 11, 11),  # already odd
+            (-6.0, 5.0, 1.1, 10),  # not symmetric
+            (100.0, 112.0, 1.0, 12),  # does not span zero
+        ],
+    )
+    def test_symmetric_ranges_get_an_odd_count(
+        self,
+        impl,
+        vmin: float,
+        vmax: float,
+        dv: float,
+        expected: int,
+    ) -> None:
+        assert impl(vmin, vmax, dv) == expected
+
+    @pytest.mark.parametrize("dv", [0.7, 1.0, 1.3, 5.0])
+    def test_symmetric_grids_hold_zero(self, dv: float) -> None:
+        grid = psr_utils.range_param(-6.0, 6.0, dv)
+        assert grid[(len(grid) - 1) // 2] == pytest.approx(0.0, abs=1e-12)
+
 
 class TestBranchParam:
     """`branch_param` subdivides one parent cell into contiguous children.
@@ -470,8 +495,8 @@ class TestStepShiftDuality:
             psr_utils.poly_taylor_step_f(nparams, TOBS, NBINS, ETA, t_ref, use_cheby)
         )
         shift = psr_utils.poly_taylor_shift_d(
-            np.zeros(nparams),
             step,
+            np.zeros(nparams),
             TOBS,
             NBINS,
             C_VAL,
@@ -483,19 +508,20 @@ class TestStepShiftDuality:
     @pytest.mark.parametrize("nparams", [2, 3, 4])
     @pytest.mark.parametrize("use_cheby", [True, False])
     @pytest.mark.parametrize("t_ref", T_REFS)
-    def test_split_f_fires_exactly_at_one_step(
+    def test_split_f_fires_within_the_margin_of_one_step(
         self,
         nparams: int,
         use_cheby: bool,
         t_ref: float,
     ) -> None:
-        """`split_f` is the same duality as a boolean, so it must turn over at `eta`."""
+        """`split_f` turns over at `eta` less the relative margin, for coarse cells."""
+        threshold = 1.0 - BRANCH_SHIFT_REL_TOL
         step = psr_utils.poly_taylor_step_f(nparams, TOBS, NBINS, ETA, t_ref, use_cheby)
         for i in range(nparams):
             k = nparams - 1 - i  # step is returned in reverse derivative order
             assert not psr_utils.split_f(
+                step[i] * threshold * 0.99,
                 0.0,
-                step[i] * 0.99,
                 TOBS,
                 k,
                 NBINS,
@@ -504,8 +530,19 @@ class TestStepShiftDuality:
                 use_cheby,
             )
             assert psr_utils.split_f(
+                step[i] * threshold * 1.01,
                 0.0,
-                step[i] * 1.01,
+                TOBS,
+                k,
+                NBINS,
+                ETA,
+                t_ref,
+                use_cheby,
+            )
+            # A cell already finer than required never splits.
+            assert not psr_utils.split_f(
+                0.0,
+                step[i] * 10.0,
                 TOBS,
                 k,
                 NBINS,

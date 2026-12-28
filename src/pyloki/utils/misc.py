@@ -37,6 +37,12 @@ CONSOLE = Console()
 C_VAL = float(constants.c.value)
 # A safe epsilon to ensure deterministic rounding across C++/Python
 FLOAT_EPSILON = 1e-6
+# Relative margin on the EP branching trigger: a cell splits once
+# ``shift >= eta * (1 - BRANCH_SHIFT_REL_TOL)``, i.e. at a width ratio of 1.95. The
+# initial FFA cell is up to ``1 / n_cells`` narrower than its design step, so without
+# the margin a doubling of the span can just miss the split and become a 3-way split
+# one stage later, depending only on the edges of the search range.
+BRANCH_SHIFT_REL_TOL = 5e-2
 # Worker processes start with "spawn" on every platform. Forking a process whose
 # Numba thread pool is running can deadlock the child (and Python warns about it).
 MP_CONTEXT = multiprocessing.get_context("spawn")

@@ -142,6 +142,7 @@ class PrunePolyTaylorDPFuncts(structref.StructRefProxy):
         idx_segments: np.ndarray,
         coord_segments: np.ndarray,
         coord_cur: tuple[float, float],
+        coord_init: tuple[float, float],
         batch_size: int,
     ) -> None:
         return ascend_func(
@@ -152,6 +153,7 @@ class PrunePolyTaylorDPFuncts(structref.StructRefProxy):
             idx_segments,
             coord_segments,
             coord_cur,
+            coord_init,
             batch_size,
         )
 
@@ -279,6 +281,7 @@ class PrunePolyTaylorComplexDPFuncts(structref.StructRefProxy):
         idx_segments: np.ndarray,
         coord_segments: np.ndarray,
         coord_cur: tuple[float, float],
+        coord_init: tuple[float, float],
         batch_size: int,
     ) -> None:
         return ascend_complex_func(
@@ -289,6 +292,7 @@ class PrunePolyTaylorComplexDPFuncts(structref.StructRefProxy):
             idx_segments,
             coord_segments,
             coord_cur,
+            coord_init,
             batch_size,
         )
 
@@ -626,6 +630,7 @@ def ascend_func(
     idx_segments: np.ndarray,
     coord_segments: np.ndarray,
     coord_cur: tuple[float, float],
+    coord_init: tuple[float, float],
     batch_size: int,
 ) -> None:
     n_leaves = world_tree.valid_size
@@ -642,6 +647,7 @@ def ascend_func(
             batch_leaves,
             coord_segments,
             coord_cur,
+            coord_init,
             self.param_grid_count_init,
             self.param_limits,
             self.nbins,
@@ -673,6 +679,7 @@ def ascend_complex_func(
     idx_segments: np.ndarray,
     coord_segments: np.ndarray,
     coord_cur: tuple[float, float],
+    coord_init: tuple[float, float],
     batch_size: int,
 ) -> None:
     n_leaves = world_tree.valid_size
@@ -689,6 +696,7 @@ def ascend_complex_func(
             batch_leaves,
             coord_segments,
             coord_cur,
+            coord_init,
             self.param_grid_count_init,
             self.param_limits,
             self.nbins,
@@ -916,6 +924,7 @@ def ol_ascend_func(
     idx_segments: np.ndarray,
     coord_segments: np.ndarray,
     coord_cur: tuple[float, float],
+    coord_init: tuple[float, float],
     batch_size: int,
 ) -> types.FunctionType:
     def impl(
@@ -926,6 +935,7 @@ def ol_ascend_func(
         idx_segments: np.ndarray,
         coord_segments: np.ndarray,
         coord_cur: tuple[float, float],
+        coord_init: tuple[float, float],
         batch_size: int,
     ) -> None:
         return ascend_func(
@@ -936,6 +946,7 @@ def ol_ascend_func(
             idx_segments,
             coord_segments,
             coord_cur,
+            coord_init,
             batch_size,
         )
 
@@ -1156,6 +1167,7 @@ def ol_ascend_complex_func(
     idx_segments: np.ndarray,
     coord_segments: np.ndarray,
     coord_cur: tuple[float, float],
+    coord_init: tuple[float, float],
     batch_size: int,
 ) -> types.FunctionType:
     def impl(
@@ -1166,6 +1178,7 @@ def ol_ascend_complex_func(
         idx_segments: np.ndarray,
         coord_segments: np.ndarray,
         coord_cur: tuple[float, float],
+        coord_init: tuple[float, float],
         batch_size: int,
     ) -> None:
         return ascend_complex_func(
@@ -1176,6 +1189,7 @@ def ol_ascend_complex_func(
             idx_segments,
             coord_segments,
             coord_cur,
+            coord_init,
             batch_size,
         )
 

@@ -6,11 +6,13 @@
   the process with SIGSEGV, which cannot be caught in-process. So the path is guarded
   by running it: if the boxing regresses, this module crashes its worker.
 - `Pruning.execute` works without the optional ``task_id``.
+- A mid-run ascend keeps the profile phase of the resolve kernels, for every basis, so
+  segments added after it stay aligned.
 - With ``n_workers > 1``, `prune_dyp_tree` merges exactly the temporary files its own
   workers wrote, and leaves another search's temporaries in a shared ``outdir`` alone.
   The merge itself is tested on synthetic files in ``test_cands.py``.
 
-All three share one FFA run over eight segments, so the prune kernels compile once.
+All share one FFA run over eight segments, so the prune kernels compile once.
 """
 
 from pathlib import Path
@@ -124,6 +126,33 @@ def test_pruning_execute_without_task_id(search, tmp_path) -> None:
     ref_seg = dyp.nsegments // 2
     Pruning(dyp, _thresholds(dyp), max_sugg=MAX_SUGG).execute(ref_seg, outdir=tmp_path)
     assert (tmp_path / f"tmp_{ref_seg:03d}_00_results.h5").exists()
+
+
+@pytest.mark.parametrize("poly_basis", ["taylor", "chebyshev"])
+@pytest.mark.parametrize("ref_seg", [0, 4])
+@pytest.mark.parametrize("use_moving_grid", [True, False])
+def test_mid_run_ascend_keeps_later_segments_aligned(
+    search, poly_basis: str, ref_seg: int, use_moving_grid: bool, tmp_path
+) -> None:
+    """The accumulated score after a mid-run ascend matches a full refold."""
+    dyp = search
+    log_file = tmp_path / "log.txt"
+    log_file.touch()
+    prn = Pruning(
+        dyp,
+        _thresholds(dyp),
+        max_sugg=MAX_SUGG,
+        poly_basis=poly_basis,
+        use_moving_grid=use_moving_grid,
+    )
+    prn.initialize(ref_seg, log_file)
+    for level in range(1, dyp.nsegments):
+        prn.execute_iter(log_file)
+        if level == dyp.nsegments // 2:
+            prn._do_ascend()  # noqa: SLF001
+    accumulated = prn.world_tree.score_max
+    prn._do_ascend()  # noqa: SLF001
+    assert accumulated > 0.9 * prn.world_tree.score_max
 
 
 def test_parallel_prune_merges_only_its_own_runs(search, tmp_path) -> None:

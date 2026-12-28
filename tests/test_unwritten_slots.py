@@ -385,6 +385,7 @@ def test_circular_ascend_resolver(monkeypatch) -> None:
         _circular_leaves(),
         coords,
         (18.0, 1.0),
+        (T_INIT, 1.0),
         CIRC_COUNTS,
         CIRC_LIMITS,
         NBINS,

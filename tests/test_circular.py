@@ -29,7 +29,7 @@ from numba import typed
 
 from pyloki.core import circular
 from pyloki.utils import psr_utils, transforms
-from pyloki.utils.misc import C_VAL
+from pyloki.utils.misc import BRANCH_SHIFT_REL_TOL, C_VAL
 from pyloki.utils.snail import MiddleOutScheme
 from tests._kernel_refs import (
     CELL_DV,
@@ -377,16 +377,18 @@ class TestResolve:
                 _taylor_leaf(-3.1e5, -3.0),
             ],
         )
-        t_cur = T_INIT
+        t_cur = 14.0
         segs = np.array([[4.137, 1.0], [12.0071, 1.0], [26.3719, 1.0]])
-        idx, phase = impl(leaves, segs, (t_cur, 1.0), COUNTS, LIMITS, NBINS, SIG)
+        idx, phase = impl(
+            leaves, segs, (t_cur, 1.0), (T_INIT, 1.0), COUNTS, LIMITS, NBINS, SIG
+        )
         assert idx.shape == (4, 3, 2)
         for i, kind in enumerate(["snap", "hole", "taylor", "taylor"]):
             for s, (t_seg, _) in enumerate(segs):
                 state = _propagate(leaves[i : i + 1], t_seg - t_cur, kind)
-                assert_phase(
-                    phase[i, s], expected_phase(t_seg - t_cur, state[-1] / C_VAL, 100.0)
-                )
+                init = _propagate(leaves[i : i + 1], T_INIT - t_cur, kind)
+                delay = (state[-1] - init[-1]) / C_VAL
+                assert_phase(phase[i, s], expected_phase(t_seg - T_INIT, delay, 100.0))
                 assert idx[i, s, 0] == grid_cell(state[-3], LIMITS[0], 16)
                 assert idx[i, s, 1] == grid_cell(
                     100.0 * (1 - state[-2] / C_VAL), LIMITS[1], 64
@@ -434,7 +436,7 @@ class TestBranch:
         shift = psr_utils.poly_taylor_shift_d_vec(
             leaves[:, :5, 1], dnew, span, NBINS, f0, t_ref=0.0
         )
-        needs = shift >= 1.0 - 1e-12
+        needs = shift >= 1.0 - BRANCH_SHIFT_REL_TOL
         first = []  # (params, steps, origin)
         for i, leaf in enumerate(leaves):
             c_step = (
@@ -687,7 +689,7 @@ class TestBranchingPattern:
             factor, snap_split = 1.0, False
             nxt = cur.copy()
             for j in range(1, 5):
-                if shift[j] < eta - 1e-12:
+                if shift[j] < eta * (1.0 - BRANCH_SHIFT_REL_TOL):
                     continue
                 n = max(1, int(np.ceil(cur[j] / new[j] - 1e-12)))
                 factor *= n
